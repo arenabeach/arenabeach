@@ -784,9 +784,12 @@ const AdminPage = () => {
     // Mensalista: o valor cadastrado vale 4 semanas, então cada sessão tem um
     // valor fixo. Mês de 5 semanas tem uma sessão a mais e rende mais.
     // Mensalista com valor zero (ex.: aulas) não entra no caixa.
+    // Reserva de mensalista NUNCA usa o preço de tabela: vale só o que o admin
+    // cadastrou. Se o cadastro não estiver na lista (carregando, falha ao buscar
+    // ou mensalista removido), conta zero em vez de inflar o caixa.
     if (b.monthlySubscriberId) {
       const sub = subscribers.find((s) => s.id === b.monthlySubscriberId);
-      if (sub) return subscriberSessionPrice(sub);
+      return sub ? subscriberSessionPrice(sub) : 0;
     }
     if (b.courtId === "society") {
       // Society: tenta inferir pelo número de slots
