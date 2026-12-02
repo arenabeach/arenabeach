@@ -778,16 +778,15 @@ const AdminPage = () => {
 
   // Calcular receita de um booking confirmado
   const getBookingRevenue = (b: Booking): number => {
-    // Valor digitado manualmente pelo admin no momento da reserva avulsa.
-    if (b.price != null && b.price > 0) return b.price;
+    // Valor digitado manualmente pelo admin (ou pago no PIX). Zero é válido:
+    // significa reserva gratuita e não pode cair no preço de tabela.
+    if (b.price != null) return b.price;
     // Mensalista: o valor cadastrado vale 4 semanas, então cada sessão tem um
     // valor fixo. Mês de 5 semanas tem uma sessão a mais e rende mais.
+    // Mensalista com valor zero (ex.: aulas) não entra no caixa.
     if (b.monthlySubscriberId) {
       const sub = subscribers.find((s) => s.id === b.monthlySubscriberId);
-      if (sub) {
-        const perSession = subscriberSessionPrice(sub);
-        if (perSession > 0) return perSession;
-      }
+      if (sub) return subscriberSessionPrice(sub);
     }
     if (b.courtId === "society") {
       // Society: tenta inferir pelo número de slots
