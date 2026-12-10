@@ -6,7 +6,7 @@ import { loginAdmin, isSessionValid, clearSession } from "@/lib/auth";
 import { getPushStatus, enablePush, disablePush, sendTestPush, type PushStatus } from "@/lib/push";
 import { format, getDay, getDaysInMonth, addDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { CheckCircle, XCircle, Clock, ArrowLeft, LogOut, Lock, Trash2, Search, ChevronLeft, ChevronRight, CalendarIcon, LayoutGrid, List, Loader2, Plus, X, DollarSign, Ban, Unlock, UserPlus, Users, Repeat, Calendar as CalendarOnly, Menu, Bell, BellOff } from "lucide-react";
+import { CheckCircle, XCircle, Clock, ArrowLeft, LogOut, Lock, Trash2, Search, ChevronLeft, ChevronRight, CalendarIcon, LayoutGrid, List, Loader2, Plus, X, DollarSign, Ban, Unlock, UserPlus, Users, Repeat, Calendar as CalendarOnly, Menu, Bell, BellOff, CircleDot, Sun, Moon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -810,8 +810,9 @@ const AdminPage = () => {
 
   const confirmedBookings = bookings.filter((b) => b.status === "confirmado");
 
-  // Helpers para somar receita filtrando por escopo (geral, quadras, society)
+  // Helpers para somar receita filtrando por escopo (geral, quadras, society, tênis)
   const isSocietyBooking = (b: Booking) => b.courtId === "society";
+  const isTenisBooking = (b: Booking) => b.courtId === "tenis";
   const sumRevenue = (list: Booking[]) => list.reduce((sum, b) => sum + getBookingRevenue(b), 0);
 
   // Receita por período — total geral (quadras + society)
@@ -820,8 +821,8 @@ const AdminPage = () => {
   const revenueSelectedDate = sumRevenue(confirmedBookings.filter((b) => b.date === selectedDate));
   const revenueTotal = sumRevenue(confirmedBookings);
 
-  // Receita só das quadras (quadra-01..05 + Quadra de Tênis), ou seja, tudo que não é Society
-  const courtsOnly = confirmedBookings.filter((b) => !isSocietyBooking(b));
+  // Receita só das quadras de areia (quadra-01..05): Society e Tênis têm caixa próprio
+  const courtsOnly = confirmedBookings.filter((b) => !isSocietyBooking(b) && !isTenisBooking(b));
   const revenueCourtsToday = sumRevenue(courtsOnly.filter((b) => b.date === today));
   const revenueCourtsSelected = sumRevenue(courtsOnly.filter((b) => b.date === selectedDate));
   const revenueCourtsTotal = sumRevenue(courtsOnly);
@@ -832,24 +833,46 @@ const AdminPage = () => {
   const revenueSocietySelected = sumRevenue(societyOnly.filter((b) => b.date === selectedDate));
   const revenueSocietyTotal = sumRevenue(societyOnly);
 
+  // Receita só da Quadra de Tênis
+  const tenisOnly = confirmedBookings.filter((b) => isTenisBooking(b));
+  const revenueTenisToday = sumRevenue(tenisOnly.filter((b) => b.date === today));
+  const revenueTenisSelected = sumRevenue(tenisOnly.filter((b) => b.date === selectedDate));
+
   // Receita do mês selecionado (Caixa: substitui o "Total" e alimenta o histórico)
   const inSelectedMonth = (b: Booking) => b.date.slice(0, 7) === selectedMonth;
   const monthGeneralBookings = confirmedBookings.filter(inSelectedMonth);
   const monthCourtsBookings = courtsOnly.filter(inSelectedMonth);
   const monthSocietyBookings = societyOnly.filter(inSelectedMonth);
+  const monthTenisBookings = tenisOnly.filter(inSelectedMonth);
   const revenueMonthGeneral = sumRevenue(monthGeneralBookings);
   const revenueMonthCourts = sumRevenue(monthCourtsBookings);
   const revenueMonthSociety = sumRevenue(monthSocietyBookings);
+  const revenueMonthTenis = sumRevenue(monthTenisBookings);
+
+  // Tênis: horas jogadas no mês, separadas pela tarifa (até 18h / 18h em diante)
+  const tenisMonthHours = monthTenisBookings.reduce(
+    (acc, b) => {
+      b.time.split(", ").filter(Boolean).forEach((t) => {
+        if (t >= "18:00") acc.night += 0.5;
+        else acc.day += 0.5;
+      });
+      return acc;
+    },
+    { day: 0, night: 0 }
+  );
+  const formatHours = (h: number) =>
+    Number.isInteger(h) ? `${h}h` : `${Math.floor(h)}h30`;
 
   // Histórico mensal: agrupa todos os confirmados por YYYY-MM
   const monthlyHistory = (() => {
-    const groups = new Map<string, { general: Booking[]; courts: Booking[]; society: Booking[] }>();
+    const groups = new Map<string, { general: Booking[]; courts: Booking[]; society: Booking[]; tenis: Booking[] }>();
     confirmedBookings.forEach((b) => {
       const key = b.date.slice(0, 7);
-      if (!groups.has(key)) groups.set(key, { general: [], courts: [], society: [] });
+      if (!groups.has(key)) groups.set(key, { general: [], courts: [], society: [], tenis: [] });
       const g = groups.get(key)!;
       g.general.push(b);
       if (isSocietyBooking(b)) g.society.push(b);
+      else if (isTenisBooking(b)) g.tenis.push(b);
       else g.courts.push(b);
     });
     return Array.from(groups.entries())
@@ -858,14 +881,15 @@ const AdminPage = () => {
         total: sumRevenue(g.general),
         courts: sumRevenue(g.courts),
         society: sumRevenue(g.society),
+        tenis: sumRevenue(g.tenis),
         count: g.general.length,
       }))
       .sort((a, b) => b.ym.localeCompare(a.ym));
   })();
 
-  // Receita por quadra (apenas as 5 quadras, sem society)
+  // Receita por quadra (apenas as 5 quadras de areia, sem society e sem tênis)
   const revenueByCourtSelected = courtIds
-    .filter((cId) => cId !== "society")
+    .filter((cId) => cId !== "society" && cId !== "tenis")
     .map((cId) => {
       const courtBookings = confirmedBookings.filter(
         (b) => b.courtId === cId && b.date === selectedDate
@@ -1821,7 +1845,7 @@ const AdminPage = () => {
               {/* ─── QUADRAS ─── */}
               <div>
                 <h3 className="font-display text-lg sm:text-xl mb-3 flex items-center gap-2">
-                  <LayoutGrid size={18} className="text-primary" /> Quadras
+                  <LayoutGrid size={18} className="text-primary" /> Quadras de Areia
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
                   <div className="glass-card rounded-xl p-4 sm:p-5 text-center">
@@ -1924,6 +1948,95 @@ const AdminPage = () => {
                 </div>
               </div>
 
+              {/* ─── QUADRA DE TÊNIS ─── */}
+              <div>
+                <h3 className="font-display text-lg sm:text-xl mb-3 flex items-center gap-2">
+                  <CircleDot size={18} className="text-amber-500" /> Quadra de Tênis
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+                  <div className="glass-card rounded-xl p-4 sm:p-5 text-center">
+                    <p className="text-xs font-body text-muted-foreground mb-1">Hoje</p>
+                    <p className="text-2xl sm:text-3xl font-display text-emerald-500">
+                      R$ {revenueTenisToday.toFixed(2).replace(".", ",")}
+                    </p>
+                    <p className="text-[10px] font-body text-muted-foreground mt-1">
+                      {tenisOnly.filter((b) => b.date === today).length} agendamento(s)
+                    </p>
+                  </div>
+                  <div className="glass-card rounded-xl p-4 sm:p-5 text-center">
+                    <p className="text-xs font-body text-muted-foreground mb-1">
+                      {selectedDate === today ? "Hoje" : format(dateObj, "dd/MM/yyyy")}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-display text-primary">
+                      R$ {revenueTenisSelected.toFixed(2).replace(".", ",")}
+                    </p>
+                    <p className="text-[10px] font-body text-muted-foreground mt-1">
+                      {tenisOnly.filter((b) => b.date === selectedDate).length} agendamento(s)
+                    </p>
+                  </div>
+                  <div className="glass-card rounded-xl p-4 sm:p-5 text-center">
+                    <p className="text-xs font-body text-muted-foreground mb-1 capitalize">
+                      {format(monthObj, "MMMM 'de' yyyy", { locale: ptBR })}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-display text-foreground">
+                      R$ {revenueMonthTenis.toFixed(2).replace(".", ",")}
+                    </p>
+                    <p className="text-[10px] font-body text-muted-foreground mt-1">
+                      {monthTenisBookings.length} agendamento(s)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Horas do mês por faixa de preço */}
+                <div className="glass-card rounded-xl p-3 sm:p-4 flex items-center justify-around gap-3 text-xs sm:text-sm font-body">
+                  <div className="flex items-center gap-1.5">
+                    <Sun size={14} className="text-amber-500" />
+                    <span className="text-muted-foreground">Até 18h:</span>
+                    <span className="font-semibold text-foreground">{formatHours(tenisMonthHours.day)}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Moon size={14} className="text-indigo-400" />
+                    <span className="text-muted-foreground">18h em diante:</span>
+                    <span className="font-semibold text-foreground">{formatHours(tenisMonthHours.night)}</span>
+                  </div>
+                </div>
+
+                {/* Reservas de tênis na data selecionada */}
+                {tenisOnly.filter((b) => b.date === selectedDate).length > 0 && (
+                  <div className="space-y-2 mt-3">
+                    <p className="text-xs font-body text-muted-foreground">
+                      Reservas em {format(dateObj, "dd/MM/yyyy")}
+                    </p>
+                    {tenisOnly
+                      .filter((b) => b.date === selectedDate)
+                      .sort((a, b) => a.time.localeCompare(b.time))
+                      .map((booking) => {
+                        const times = booking.time.split(", ").filter(Boolean).sort();
+                        const range = times.length
+                          ? `${times[0]} - ${formatSlotRange(times[times.length - 1]).split(" - ")[1]}`
+                          : booking.time;
+                        return (
+                          <div
+                            key={booking.id}
+                            className="glass-card rounded-xl p-3 sm:p-4 flex items-center justify-between"
+                          >
+                            <div className="text-sm font-body min-w-0">
+                              <p className="font-medium text-foreground">{range}</p>
+                              <p className="text-xs text-muted-foreground truncate">
+                                {booking.name} • {booking.phone}
+                                {booking.monthlySubscriberId ? " • Mensalista" : ""}
+                              </p>
+                            </div>
+                            <p className="font-display text-base sm:text-lg text-emerald-500 shrink-0 ml-3">
+                              R$ {getBookingRevenue(booking).toFixed(2).replace(".", ",")}
+                            </p>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+
               {/* Detalhes da data selecionada */}
               {confirmedBookings.filter((b) => b.date === selectedDate).length > 0 ? (
                 <div>
@@ -1997,7 +2110,7 @@ const AdminPage = () => {
                               R$ {m.total.toFixed(2).replace(".", ",")}
                             </p>
                           </div>
-                          <div className="flex items-center gap-3 sm:gap-4 mt-2 pt-2 border-t border-border/40 text-[11px] sm:text-xs font-body">
+                          <div className="flex items-center flex-wrap gap-x-3 gap-y-1 sm:gap-x-4 mt-2 pt-2 border-t border-border/40 text-[11px] sm:text-xs font-body">
                             <div className="flex items-center gap-1.5">
                               <LayoutGrid size={12} className="text-primary" />
                               <span className="text-muted-foreground">Quadras:</span>
@@ -2010,6 +2123,13 @@ const AdminPage = () => {
                               <span className="text-muted-foreground">Society:</span>
                               <span className="font-medium text-foreground">
                                 R$ {m.society.toFixed(2).replace(".", ",")}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <CircleDot size={12} className="text-amber-500" />
+                              <span className="text-muted-foreground">Tênis:</span>
+                              <span className="font-medium text-foreground">
+                                R$ {m.tenis.toFixed(2).replace(".", ",")}
                               </span>
                             </div>
                           </div>
